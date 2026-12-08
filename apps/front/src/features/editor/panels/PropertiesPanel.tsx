@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { formatArea, formatMeters, furnitureFootprint, type Furniture, type Opening, type Rect, type Room, type RoomType } from '@digimmo/domain'
+import { computeWallSegments, findSegmentFor, formatArea, formatMeters, furnitureFootprint, type Furniture, type Opening, type Rect, type Room, type RoomType } from '@digimmo/domain'
 import { parseMeters, parseMetersOrZero } from '../../../lib/units'
 import { Button, Field, Select } from '../../../ui'
 import { MAX_CM } from '../geometry/bounds'
-import { LARGEUR_MAX, LARGEUR_MIN } from '../geometry/openings'
+import { bornesStart, LARGEUR_MAX, LARGEUR_MIN } from '../geometry/openings'
 import { currentLevel } from '../state/reducer'
 import { useEditor } from '../state/useEditor'
 import styles from './PropertiesPanel.module.css'
@@ -176,26 +176,29 @@ function PanneauMeuble({ f }: { f: Furniture }) {
   )
 }
 
-const analyseLargeur = (texte: string): Analyse => {
+const analyseLargeur = (max: number) => (texte: string): Analyse => {
   const cm = parseMeters(texte)
-  return cm === null || cm < LARGEUR_MIN || cm > LARGEUR_MAX
-    ? { ok: false, error: `Valeur entre ${formatMeters(LARGEUR_MIN)} et ${formatMeters(LARGEUR_MAX)}` } : { ok: true, value: cm }
+  return cm === null || cm < LARGEUR_MIN || cm > max
+    ? { ok: false, error: `Valeur entre ${formatMeters(LARGEUR_MIN)} et ${formatMeters(max)}` } : { ok: true, value: cm }
 }
 
 function PanneauOuverture({ o }: { o: Opening }) {
-  const { dispatch } = useEditor()
+  const { state, dispatch } = useEditor()
+  // Le reducer garde l'ouverture sur son mur : on annonce les mêmes bornes plutôt que de ramener la valeur en silence.
+  const seg = findSegmentFor(o, computeWallSegments(currentLevel(state).rooms))
+  const [min, max] = bornesStart(o.width, seg, MAX)
+  const largeurMax = seg ? Math.min(LARGEUR_MAX, seg.end - seg.start) : LARGEUR_MAX
   const porte = o.kind === 'door'
   const modifier = (changes: Partial<Omit<Opening, 'id'>>) => dispatch({ type: 'updateOpening', id: o.id, changes })
   const swing = (changes: Partial<NonNullable<Opening['swing']>>) => o.swing && modifier({ swing: { ...o.swing, ...changes } })
   const analysePosition = (texte: string): Analyse => {
     const cm = parseMetersOrZero(texte)
-    const max = MAX - o.width
-    return cm === null || cm < 0 || cm > max ? { ok: false, error: `Valeur entre ${formatMeters(0)} et ${formatMeters(max)}` } : { ok: true, value: cm }
+    return cm === null || cm < min || cm > max ? { ok: false, error: `Valeur entre ${formatMeters(min)} et ${formatMeters(max)}` } : { ok: true, value: cm }
   }
   return (
     <div className={styles.champs}>
       <h3 className={styles.titreElement}>{porte ? 'Porte' : 'Fenêtre'}</h3>
-      <Champ label="Largeur (m)" mono committed={metres(o.width)} parse={analyseLargeur} onCommit={(v) => modifier({ width: Number(v) })} />
+      <Champ label="Largeur (m)" mono committed={metres(o.width)} parse={analyseLargeur(largeurMax)} onCommit={(v) => modifier({ width: Number(v) })} />
       <Champ label="Position (m)" mono committed={metres(o.start)} parse={analysePosition} onCommit={(v) => modifier({ start: Number(v) })} />
       {porte && o.swing && (
         <>
