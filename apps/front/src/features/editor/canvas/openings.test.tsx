@@ -151,4 +151,22 @@ describe('déplacement et propriétés d\'une ouverture', () => {
     expect(screen.queryByLabelText('Charnière')).toBeNull()
     expect(screen.getByRole('button', { name: 'Supprimer la fenêtre' })).toBeInTheDocument()
   })
+  it('panneau : une position hors du mur est refusée avec ses bornes, le plan ne change pas', async () => {
+    const f: Opening = { id: 'w1', kind: 'window', orientation: 'h', fixed: 500, start: 400, width: 120 }
+    monter(planDe([sejour], [f]), 'select', { kind: 'opening', id: 'w1' })
+    const champ = screen.getByLabelText('Position (m)')
+    await userEvent.clear(champ)
+    await userEvent.type(champ, '20{Enter}')
+    expect(screen.getByText('Valeur entre 3,00 m et 7,80 m')).toBeInTheDocument()
+    expect(ouvertures()[0]!.start).toBe(400)
+  })
+  it('panneau : une largeur plus longue que le mur est refusée', async () => {
+    const petit: Room = { id: 'p1', type: 'wc', name: 'WC', rect: { x: 300, y: 500, w: 200, h: 150 } }
+    const f: Opening = { id: 'w1', kind: 'window', orientation: 'h', fixed: 500, start: 300, width: 200 }
+    monter(planDe([petit], [f]), 'select', { kind: 'opening', id: 'w1' })
+    const champ = screen.getByLabelText('Largeur (m)')
+    await userEvent.clear(champ)
+    await userEvent.type(champ, '4{Enter}')
+    expect(screen.getByText('Valeur entre 0,30 m et 2,00 m')).toBeInTheDocument()
+  })
 })

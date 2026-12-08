@@ -85,6 +85,20 @@ describe('pièces et meubles', () => {
     expect(currentLevel(s).furniture).toHaveLength(0)
     expect(s.selection).toBeNull()
   })
+  it('deleteSelection sur une pièce supprime aussi les ouvertures de ses murs', () => {
+    const porte = { id: 'o1', kind: 'window' as const, orientation: 'h' as const, fixed: 0, start: 100, width: 120 }
+    const plan: Plan = { levels: [{ id: 'rdc', rooms: [room], openings: [porte], furniture: [] }], stairs: null }
+    const s = run(init(plan), { type: 'select', selection: { kind: 'room', id: 'r1' } }, { type: 'deleteSelection' })
+    expect(currentLevel(s).openings).toHaveLength(0)
+  })
+  it('updateOpening garde l\'ouverture sur son mur (position et largeur)', () => {
+    const fenetre = { id: 'o1', kind: 'window' as const, orientation: 'h' as const, fixed: 0, start: 250, width: 120 }
+    const s0 = init({ levels: [{ id: 'rdc', rooms: [room], openings: [fenetre], furniture: [] }], stairs: null })
+    expect(currentLevel(run(s0, { type: 'updateOpening', id: 'o1', changes: { start: 380 } })).openings[0])
+      .toMatchObject({ start: 280, width: 120 })
+    expect(currentLevel(run(s0, { type: 'updateOpening', id: 'o1', changes: { width: 500 } })).openings[0])
+      .toMatchObject({ start: 0, width: 400 })
+  })
   it('rotateFurniture 270 → 0', () => {
     const s = run(init(avecPiece()), { type: 'rotateFurniture', id: 'f1' })
     expect(currentLevel(s).furniture[0]!.rotation).toBe(0)

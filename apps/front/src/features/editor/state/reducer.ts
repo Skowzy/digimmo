@@ -1,6 +1,7 @@
 import type { Furniture, Level, Opening, Plan, Rect, Room, Site } from '@digimmo/domain'
-import { computeWallSegments, containsRect, furnitureFootprint } from '@digimmo/domain'
+import { computeWallSegments, containsRect, findSegmentFor, furnitureFootprint } from '@digimmo/domain'
 import { bornerValeur, clampRect, clampTranslation, MAX_CM } from '../geometry/bounds'
+import { bornesStart } from '../geometry/openings'
 import type { EditorState, Selection, Tool, View } from './types'
 
 export const HISTORY_MAX = 100
@@ -96,6 +97,20 @@ function rangerOuverture(o: Opening): Opening {
   return { ...o, width, fixed: bornerValeur(o.fixed), start: bornerValeur(o.start, MAX_CM - width) }
 }
 
+/** Segments que la pièce est seule à border (ses murs extérieurs). */
+const mursDe = (rooms: Room[], id: string) =>
+  computeWallSegments(rooms).filter((s) => s.roomIds.length === 1 && s.roomIds[0] === id)
+
+/** Ouverture modifiée gardée sur le mur qui la portait (largeur et position), sinon dans le repère. */
+function surSonMur(old: Opening, voulu: Opening, rooms: Room[]): Opening {
+  const o = rangerOuverture(voulu)
+  const seg = findSegmentFor(old, computeWallSegments(rooms))
+  if (!seg || o.orientation !== seg.orientation || o.fixed !== seg.fixed) return o
+  const width = Math.min(o.width, seg.end - seg.start)
+  const [min, max] = bornesStart(width, seg)
+  return { ...o, width, start: Math.min(Math.max(o.start, min), max) }
+}
+
 /** Rectangle occupé par une ouverture (épaisseur nulle) pour borner une translation. */
 const rectOuverture = (o: Opening): Rect =>
   o.orientation === 'h' ? { x: o.start, y: o.fixed, w: o.width, h: 0 } : { x: o.fixed, y: o.start, w: 0, h: o.width }
@@ -148,9 +163,8 @@ function reduire(state: EditorState, action: Action): EditorState {
         let dy = pureMove ? voulu.rect.y - old.rect.y : 0
         const deplace = dx !== 0 || dy !== 0
         // Ouvertures sur les murs extérieurs de la pièce (segments qu'elle seule borde), calculées avant le déplacement.
-        const murs = deplace ? computeWallSegments(l.rooms).filter((s) => s.roomIds.length === 1 && s.roomIds[0] === old.id) : []
-        const surMur = (o: Opening) => murs.some((s) =>
-          s.orientation === o.orientation && s.fixed === o.fixed && o.start >= s.start && o.start + o.width <= s.end)
+        const murs = deplace ? mursDe(l.rooms, old.id) : []
+        const surMur = (o: Opening) => findSegmentFor(o, murs) !== null
         const suivis = l.furniture.filter((f) => inRoom(old, f))
         const portees = l.openings.filter(surMur)
         if (deplace) {
@@ -176,7 +190,7 @@ function reduire(state: EditorState, action: Action): EditorState {
       const lvl = levelOf(plan, (l) => l.openings.some((o) => o.id === action.id))
       if (!lvl) return state
       return commit(state, mapLevel(plan, lvl.id, (l) => ({
-        ...l, openings: l.openings.map((o) => (o.id === action.id ? rangerOuverture({ ...o, ...action.changes }) : o)),
+        ...l, openings: l.openings.map((o) => (o.id === action.id ? surSonMur(o, { ...o, ...action.changes }, l.rooms) : o)),
       })))
     }
     case 'updateFurniture': {
@@ -225,9 +239,11 @@ function reduire(state: EditorState, action: Action): EditorState {
           if (sel.kind === 'opening') return { ...l, openings: l.openings.filter((o) => o.id !== sel.id) }
           if (sel.kind === 'furniture') return { ...l, furniture: l.furniture.filter((f) => f.id !== sel.id) }
           const room = l.rooms.find((r) => r.id === sel.id)!
+          const murs = mursDe(l.rooms, room.id) // les murs partagés restent : l'autre pièce porte encore leurs ouvertures
           return {
             ...l,
             rooms: l.rooms.filter((r) => r.id !== sel.id),
+            openings: l.openings.filter((o) => !findSegmentFor(o, murs)),
             furniture: l.furniture.filter((f) => !inRoom(room, f)),
           }
         })

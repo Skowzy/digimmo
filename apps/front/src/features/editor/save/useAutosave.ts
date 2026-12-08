@@ -105,9 +105,10 @@ export function useAutosave({ projectId, state, dispatch, delayMs = 3000 }: Opti
   useEffect(() => {
     clearTimeout(timer.current)
     if (!dirty) return
-    timer.current = setTimeout(() => { if (!running.current) void send() }, delayMs)
+    // saveNow attend l'envoi en cours : sinon, s'il échoue sans nouvel essai, cette modification ne partirait jamais.
+    timer.current = setTimeout(() => { void saveNow() }, delayMs)
     return () => clearTimeout(timer.current)
-  }, [state.plan, state.savedPlan, dirty, delayMs, send])
+  }, [state.plan, state.savedPlan, dirty, delayMs, saveNow])
 
   useEffect(() => {
     alive.current = true

@@ -108,6 +108,25 @@ describe('sauvegarde automatique', () => {
     expect(max).toBe(1)
   })
 
+  it('modification pendant un envoi qui échoue en 409 : la dernière version part quand même', async () => {
+    let liberer: () => void = () => {}
+    const s = serveur(avecSalon, async (n) => {
+      if (n > 1) return HttpResponse.json({ validation })
+      await new Promise<void>((r) => { liberer = r })
+      return HttpResponse.json({ message: 'Conflit.' }, { status: 409 })
+    })
+    const { container } = await ouvrir()
+    await selectionnerSalon(container)
+    await userEvent.selectOptions(screen.getByLabelText('Type'), 'chambre')
+    await avancer(3100)
+    await waitFor(() => expect(s.puts).toHaveLength(1))
+    await userEvent.selectOptions(screen.getByLabelText('Type'), 'cuisine')
+    await avancer(4000) // le délai expire pendant l'envoi
+    liberer()
+    await waitFor(() => expect(s.puts).toHaveLength(2))
+    expect(s.puts[1]!.levels[0]!.rooms[0]!.type).toBe('cuisine')
+  })
+
   it('undo après une sauvegarde automatique : « Modifications non enregistrées » puis nouveau PUT', async () => {
     const s = serveur(vide)
     await ouvrir()
